@@ -225,7 +225,109 @@ namespace workWithJosn
                                         }
                                         else
                                         {
-                                            string xx = "pippo";
+                                            // CASO 2: L'ELEMENTO CHIAVE_NOME NON È UN ARRAY (Singolo Elemento/Valore)
+
+                                            // 1. Estrai il JToken di destinazione (il singolo oggetto/valore da elaborare)
+                                            // Se la chiave è vuota, si presume che l'elaborazione avvenga su rootObject stesso.
+                                            JToken singleElement = string.IsNullOrEmpty(chiave_nome)
+                                                ? rootObject
+                                                : rootObject.SelectToken(chiave_nome);
+
+                                            if (singleElement == null)
+                                            {
+                                                Console.WriteLine($"AVVISO: La chiave '{chiave_nome}' non è stata trovata come singolo elemento.");
+                                                continue; // Passa alla prossima riga della tabella
+                                            }
+
+                                            Console.WriteLine("singleElement :\n " + singleElement.ToString() + "\n ");
+
+                                            string strSqlRules = @"SELECT * FROM tbTrasformerJsonRules where id_chiave_padre = " + idKeyPadre
+                                                + " Order By Progressivo ";
+                                            Console.WriteLine("strSqlRules :\n " + strSqlRules + "\n ");
+                                            DataTable tbTrasformerJsonRules = dbHelper.ExecuteQueryAndGetTable(strSqlRules);
+
+                                            if (tbTrasformerJsonRules != null)
+                                            {
+                                                Console.WriteLine($"\n--- Contenuto Tabella tbTrasformerJsonRules ({tbTrasformerJsonRules.Rows.Count} righe) ---");
+
+                                                foreach (DataRow rowRule in tbTrasformerJsonRules.Rows)
+                                                {
+                                                    string pathChiaveCorrelata = rowRule["chiave_correlata"].ToString();
+                                                    string pathChiaveCondizione = rowRule["condizione_chiave"].ToString();
+                                                    string condizioneOperatore = rowRule["condizione_operatore"].ToString();
+                                                    string condizioneValore = rowRule["condizione_valore"].ToString();
+                                                    Console.WriteLine($"condizioneValore: {condizioneValore?.ToString()} ");
+                                                    string azione = rowRule["azione"].ToString();
+
+                                                    // Per il singolo elemento, usiamo singleElement come "arrayElement"
+                                                    // NB: JsonHelper.ExtractCorrelatedValue utilizza SelectToken internamente
+                                                    JToken objChiaveCondizione = JsonHelper.ExtractCorrelatedValue(singleElement, pathChiaveCondizione);
+                                                    string valIntoObjChiaveCondizione = objChiaveCondizione?.ToString();
+                                                    Console.WriteLine($"valIntoObjChiaveCondizione: {valIntoObjChiaveCondizione} ");
+
+                                                    JToken objChiaveCorrelata = JsonHelper.ExtractCorrelatedValue(singleElement, pathChiaveCorrelata);
+                                                    Console.WriteLine($"objChiaveCorrelata: {objChiaveCorrelata?.ToString()} ");
+
+                                                    JArray intervalloJson = null;
+                                                    bool resultCondizione = false;
+
+                                                    switch (condizioneOperatore)
+                                                    {
+                                                        case "BETWEEN":
+                                                        case "NOT BETWEEN":
+                                                            try
+                                                            {
+                                                                intervalloJson = JArray.Parse(condizioneValore);
+                                                            }
+                                                            catch (Newtonsoft.Json.JsonReaderException)
+                                                            {
+                                                                Console.WriteLine($"ERRORE: Il valore di confronto per '{condizioneOperatore}' non è un array JSON valido: {condizioneValore}");
+                                                                resultCondizione = false;
+                                                                break;
+                                                            }
+
+                                                            object[] intervalloCondizioneArray = intervalloJson.Select(t => t.ToObject<object>()).ToArray();
+                                                            resultCondizione = EseguiConfrontoLogico(valIntoObjChiaveCondizione, intervalloCondizioneArray, condizioneOperatore);
+                                                            break;
+
+                                                        default:
+                                                            resultCondizione = EseguiConfrontoLogico(valIntoObjChiaveCondizione, condizioneValore, condizioneOperatore);
+                                                            break;
+                                                    }
+
+                                                    Console.WriteLine($"resultCondizione: {resultCondizione.ToString()} \n");
+
+                                                    if (resultCondizione)
+                                                    {
+                                                        switch (azione)
+                                                        {
+                                                            case "NULL":
+                                                                if (objChiaveCorrelata != null)
+                                                                {
+                                                                    // Sostituzione del valore con JSON null
+                                                                    objChiaveCorrelata.Replace(JValue.CreateNull());
+                                                                }
+                                                                break;
+                                                            case "DELETE":
+                                                                if (objChiaveCorrelata != null)
+                                                                {
+                                                                    // Risale al genitore (JProperty) e lo rimuove
+                                                                    JToken propertyToDelete = objChiaveCorrelata.Parent;
+
+                                                                    if (propertyToDelete != null)
+                                                                    {
+                                                                        propertyToDelete.Remove();
+                                                                    }
+                                                                }
+                                                                break;
+                                                            default:
+                                                                break;
+                                                        }
+                                                    }
+                                                    Console.WriteLine("singleElement dopo modifica :\n " + singleElement.ToString() + "\n ");
+                                                }
+                                                Console.WriteLine("rootObject :\n " + rootObject.ToString() + "\n ");
+                                            }
                                         }
                                     }
                                 }
